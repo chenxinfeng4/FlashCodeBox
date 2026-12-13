@@ -221,7 +221,7 @@ Use the **LAN IP** (e.g. `http://192.168.1.20:12345`), not `localhost`; check th
 <details>
 <summary>Large files fail to upload</summary>
 
-Default per-file limit is 1 GiB, 5 MiB chunks — adjust both in the admin panel. Behind a proxy, set `client_max_body_size` slightly above the chunk size.
+Default per-file limit is 5 GiB, 5 MiB chunks — adjust both in the admin panel. Behind a proxy, set `client_max_body_size` slightly above the chunk size.
 
 </details>
 

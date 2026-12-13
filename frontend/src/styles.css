@@ -62,6 +62,10 @@ body {
   justify-content: space-between;
   padding: 14px clamp(16px, 4vw, 40px);
 }
+/* 桌面端顶栏压薄，聊天卡片更贴近页首（微信文件助手风格） */
+@media (min-width: 641px) {
+  .topbar { padding-top: 9px; padding-bottom: 9px; }
+}
 .brand {
   display: flex;
   align-items: baseline;
@@ -135,6 +139,8 @@ html.theme-dark .banner { background: #332614; border-color: #5c4a1e; color: #fc
 .layout.single {
   grid-template-columns: minmax(0, 680px);
   justify-content: center;   /* 单栏聊天窗口水平居中 */
+  align-items: stretch;      /* 聊天卡片撑满布局高度（#root>.layout 已 flex:1） */
+  padding: 12px clamp(16px, 4vw, 40px) 14px; /* 聊天视图收紧上下留白（微信文件助手风格） */
 }
 
 @media (max-width: 860px) {
@@ -170,6 +176,13 @@ html.theme-dark .banner { background: #332614; border-color: #5c4a1e; color: #fc
 .dot-admin{ background: #d97706; box-shadow: 0 0 0 4px rgba(217, 119, 6, .15); }
 
 /* ---------- 聊天窗口（发送） ---------- */
+/* 卡片纵向 flex：头部 + 消息流（flex:1 内部滚动）+ 输入区固定底部，
+   桌面端同样满屏聊天（微信文件助手风格），无需整页下拉 */
+#chatPanel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
 .chat-head {
   display: flex;
   align-items: center;
@@ -220,8 +233,8 @@ html.theme-dark .banner { background: #332614; border-color: #5c4a1e; color: #fc
   display: flex;
   flex-direction: column;
   gap: 14px;
-  min-height: 260px;
-  max-height: 460px;
+  flex: 1 1 0;             /* 基准 0：内容高度不向上泄漏，卡片才能被视口约束 */
+  min-height: 200px;
   overflow-y: auto;
   padding: 12px 4px;
 }
@@ -276,6 +289,43 @@ html.theme-dark .banner { background: #332614; border-color: #5c4a1e; color: #fc
   border-radius: 2px 12px 12px 12px;
   align-self: flex-start;
 }
+
+/* 消息操作按钮：文字=复制内容，文件/图片=复制 wget 可用的下载链接；
+   常驻显示，绝对定位在气泡外侧（己方在左、他人在右） */
+.msgwrap { position: relative; display: flex; }
+.msgwrap .chatbubble { flex: 0 1 auto; min-width: 0; }
+.msgact {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.chatrow.mine .msgact { right: calc(100% + 8px); }   /* 己方消息：按钮出现在左侧 */
+.chatrow.theirs .msgact { left: calc(100% + 8px); }  /* 他人消息：按钮出现在右侧 */
+.msgact.ok { color: var(--ok); border-color: var(--ok); }
+.msgact.fail { color: var(--danger); border-color: var(--danger); }
+/* 文件气泡的下载按钮：白底绿图标，与复制链接并排、向外错开一个按钮位 */
+.msgact.dl {
+  background: #fff;
+  border-color: var(--line);
+  color: var(--ok);
+  text-decoration: none;
+}
+.msgact.dl:hover { border-color: var(--ok); }
+.chatrow.mine .msgact.dl { right: calc(100% + 42px); }
+.chatrow.theirs .msgact.dl { left: calc(100% + 42px); }
 
 .filebubble-sending { opacity: .85; }
 .imgcard.me-card { border-radius: 12px 12px 2px 12px; }
@@ -335,6 +385,7 @@ html.theme-dark .banner { background: #332614; border-color: #5c4a1e; color: #fc
 
 /* 图片缩略图卡（无边框、仅圆角，微信风格；不显示文件名，悬停 title 可见） */
 .imgcard {
+  position: relative; /* 承载 hover 复制链接按钮 */
   border: 0;
   border-radius: 12px 12px 12px 2px;
   max-width: 85%;
@@ -578,8 +629,11 @@ textarea:focus, input:focus, select:focus {
 }
 .bubble-bar { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
 .bubble-bar .btn { padding: 4px 12px; font-size: 13px; }
-/* 文件气泡：文件名（最多两行）+ 体积 + 右侧类型图标；整块可点下载 */
-.filecard { max-width: 85%; }
+/* 文件气泡：文件名（最多两行）+ 体积 + 右侧类型图标；整块可点下载。
+   注意必须定宽：-webkit-box 截断的元素固有宽度会塌缩，min()/百分比参与
+   fit-content 计算会循环解析导致短文件名也换行；因此固定 240px（微信风格），
+   窄屏由 max-width:100% + msgcol 的 78% 上限收缩 */
+.filecard { position: relative; width: 240px; max-width: 100%; }
 .filecard-body {
   display: flex;
   align-items: center;
@@ -628,6 +682,189 @@ textarea:focus, input:focus, select:focus {
   color: var(--danger);
   border: 1px solid rgba(220, 38, 38, .25);
 }
+
+/* ---------- 文本预览弹窗（txt/json/md/脚本等） ---------- */
+.preview-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: rgba(10, 12, 24, .78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.preview-wrap {
+  position: relative; /* 关闭按钮骑角定位的锚点 */
+  display: flex;
+  width: min(920px, 100%);
+  height: min(86vh, 900px);
+}
+.preview-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.preview-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 72px 12px 18px; /* 右侧大间距避让骑角的关闭按钮，防误触 */
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.preview-title { flex: 1; min-width: 0; }
+.preview-name {
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.preview-actions { display: flex; align-items: center; gap: 12px; flex: none; }
+/* 白底图标按钮：复制全文 / 复制链接 */
+.pv-iconbtn {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  color: #334155;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color .15s, color .15s;
+}
+.pv-iconbtn:hover { border-color: var(--accent); color: var(--accent); }
+.pv-iconbtn.ok { color: var(--ok); border-color: var(--ok); }
+.pv-iconbtn.fail { color: var(--danger); border-color: var(--danger); }
+/* 绿底加宽下载按钮 */
+.pv-dlbtn {
+  width: 64px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: var(--ok);
+  color: #fff;
+  transition: background .15s;
+}
+.pv-dlbtn:hover { background: #047857; }
+.preview-close {
+  position: absolute;
+  top: -14px;
+  right: -14px;
+  z-index: 2;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 10px -2px rgba(0, 0, 0, .35);
+  transition: color .15s;
+}
+.preview-close:hover { color: var(--danger); border-color: var(--danger); }
+
+/* PDF：交给浏览器自带阅读器渲染，铺满正文区 */
+.preview-pdf {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #525659; /* 贴近主流 PDF 阅读器的灰底 */
+}
+
+.preview-body {
+  flex: 1;
+  display: flex;
+  align-items: stretch;
+  overflow: auto;
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.preview-status {
+  margin: auto;
+  padding: 30px;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 14px;
+  text-align: center;
+}
+.preview-gutter {
+  position: sticky;
+  left: 0;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 10px 12px 14px;
+  text-align: right;
+  color: var(--muted);
+  opacity: .65;
+  background: var(--bg);
+  border-right: 1px solid var(--line);
+  user-select: none;
+  min-width: 44px;
+  z-index: 1;
+}
+.preview-code {
+  margin: 0;
+  padding: 12px 18px;
+  white-space: pre;
+  tab-size: 4;
+  flex: none;
+  min-width: max-content;
+  font-family: inherit;
+}
+.preview-code code.hljs { padding: 0; background: transparent; display: block; }
+
+/* 文件卡上的"可预览"角标（已按用户要求移除，点击行为不变） */
+.filecard-body.clickable { cursor: pointer; }
+.filecard-body.clickable:hover { border-color: var(--accent); }
+
+/* highlight.js 令牌配色：跟随站点亮/暗主题 */
+:root {
+  --hl-kw: #7c3aed; --hl-str: #16a34a; --hl-num: #ea580c; --hl-com: #94a3b8;
+  --hl-fn: #2563eb; --hl-type: #0891b2; --hl-var: #c026d3; --hl-lit: #b45309;
+  --hl-meta: #64748b; --hl-tag: #dc2626;
+}
+html.theme-dark {
+  --hl-kw: #c4b5fd; --hl-str: #86efac; --hl-num: #fdba74; --hl-com: #64748b;
+  --hl-fn: #93c5fd; --hl-type: #67e8f9; --hl-var: #f0abfc; --hl-lit: #fcd34d;
+  --hl-meta: #94a3b8; --hl-tag: #fca5a5;
+}
+.hljs { color: var(--text); }
+.hljs-keyword, .hljs-selector-tag, .hljs-section, .hljs-doctag, .hljs-name { color: var(--hl-kw); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-template-tag, .hljs-template-variable { color: var(--hl-str); }
+.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-link { color: var(--hl-num); }
+.hljs-comment, .hljs-quote, .hljs-deletion { color: var(--hl-com); font-style: italic; }
+.hljs-title, .hljs-title.function_, .hljs-built_in { color: var(--hl-fn); }
+.hljs-type, .hljs-class .hljs-title, .hljs-title.class_, .hljs-attr, .hljs-attribute { color: var(--hl-type); }
+.hljs-variable, .hljs-template-variable, .hljs-selector-attr, .hljs-selector-pseudo, .hljs-property { color: var(--hl-var); }
+.hljs-literal, .hljs-params { color: var(--hl-lit); }
+.hljs-meta, .hljs-punctuation { color: var(--hl-meta); }
+.hljs-tag { color: var(--hl-tag); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 600; }
 
 /* ---------- 管理页 ---------- */
 .stack { display: flex; flex-direction: column; gap: 14px; }

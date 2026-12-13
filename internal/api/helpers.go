@@ -112,6 +112,26 @@ func imageMime(filename string) string {
 	return imageExts[strings.ToLower(filename[i:])]
 }
 
+// pdfExts 决定 ?inline=1 额外允许内联展示的扩展名：PDF 交给浏览器自带
+// 阅读器渲染（不引入 pdf.js）。与 imageExts 分开，避免图片专用逻辑误判。
+var pdfExts = map[string]string{
+	".pdf": "application/pdf",
+}
+
+// inlineMime 返回允许 ?inline=1 内联展示的 mime（图片或 PDF），其余返回空。
+// 白名单仅限无可执行脚本风险的类型，防止上传 HTML 等文件后以同源 inline
+// 方式打开造成存储型 XSS（svg 的脚本风险由前端仅在 <img> 上下文使用兜住）。
+func inlineMime(filename string) string {
+	if m := imageMime(filename); m != "" {
+		return m
+	}
+	i := strings.LastIndexByte(filename, '.')
+	if i < 0 {
+		return ""
+	}
+	return pdfExts[strings.ToLower(filename[i:])]
+}
+
 func previewText(s string, n int) string {
 	r := []rune(strings.TrimSpace(s))
 	if len(r) > n {

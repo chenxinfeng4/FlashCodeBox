@@ -20,7 +20,8 @@ func RegisterRoutes(r *gin.Engine, a *App) {
 	room.GET(":code/events", a.RoomEvents)     // SSE 实时推送，不限流
 	room.POST(":code/send/text", a.uploadRateLimit(), a.RoomSendText)
 	room.POST("send/file", a.uploadRateLimit(), a.RoomSendFile)
-	room.GET(":code/messages/:msg/file", a.RoomMessageFile) // 下载/缩略图，不限流
+	room.GET(":code/messages/:msg/file", a.RoomMessageFile)       // 下载/缩略图，不限流
+	room.GET(":code/messages/:msg/file/*rest", a.RoomMessageFile) // wget/curl 友好：/令牌/文件名（或仅文件名），令牌亦可用 ?token=
 	room.GET(":code/settings", a.RoomSettings)
 	room.PUT(":code/settings", a.uploadRateLimit(), a.RoomSettings)
 	room.DELETE(":code", a.uploadRateLimit(), a.RoomDissolve) // 群主解散群

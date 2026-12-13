@@ -561,13 +561,24 @@ func (a *App) RoomSendFile(c *gin.Context) {
 }
 
 // RoomMessageFile: 群内消息文件的下载/内联。
+// 路径可带后缀（*rest）方便命令行下载保存原名：
+//   - /file/<令牌>/<文件名> —— wget/curl 直接下载，存为 <文件名>（wget 会把 ?query 拼进保存名，故令牌走路径）；
+//   - /file/<文件名> —— 仅文件名，令牌仍走 X-Room-Token 头或 ?token=。
 func (a *App) RoomMessageFile(c *gin.Context) {
 	code := normalizeCode(c.Param("code"))
 	room, okR := a.loadRoom(c, code)
 	if !okR {
 		return
 	}
-	if a.authMember(c, room) == nil {
+	member := a.authMember(c, room)
+	if member == nil {
+		// 路径形态 /file/<token>/<name>：首段为房间令牌
+		rest := strings.TrimPrefix(c.Param("rest"), "/")
+		if segs := strings.Split(rest, "/"); len(segs) >= 2 && segs[0] != "" {
+			member = a.authMemberByToken(c.Request.Context(), room, segs[0])
+		}
+	}
+	if member == nil {
 		fail(c, http.StatusForbidden, "请先加入群聊")
 		return
 	}
@@ -602,7 +613,7 @@ func (a *App) RoomMessageFile(c *gin.Context) {
 	defer f.Close()
 
 	modTime := time.Unix(msg.CreatedAt, 0)
-	if mime := imageMime(msg.Filename); mime != "" && c.Query("inline") == "1" {
+	if mime := inlineMime(msg.Filename); mime != "" && c.Query("inline") == "1" {
 		c.Header("Content-Type", mime)
 		c.Header("Content-Disposition", "inline")
 		c.Header("X-Content-Type-Options", "nosniff")

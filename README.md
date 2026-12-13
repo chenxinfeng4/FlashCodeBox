@@ -248,7 +248,7 @@ curl -s -X DELETE $B/api/room/$CODE -H "X-Room-Token: $TOKEN"
 <details>
 <summary>文件太大传不动？</summary>
 
-默认单文件上限 1 GiB、分片 5 MiB。可在管理后台调整「单文件上限 / 分片大小」。反向代理时记得把 `client_max_body_size` 设得略大于分片。
+默认单文件上限 5 GiB、分片 5 MiB。可在管理后台调整「单文件上限 / 分片大小」。反向代理时记得把 `client_max_body_size` 设得略大于分片。
 
 </details>
 

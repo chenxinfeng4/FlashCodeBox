@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, roomFetch, humanBytes, isImageName, fileKey, validateFile, copyText, expireCountdown, errMsg } from '../lib/api';
 import { saveRoomSession, getRoomSession } from '../lib/storage';
 import { uploadFile } from '../lib/uploader';
+import { TEXT_PREVIEW_AUTO_MAX, isCoarsePointer, isPdfFile, triggerDownload } from '../lib/preview';
 import MessageRow, { fileUrl } from './MessageRow';
 import FileIcon from './FileIcon';
 import SettingsModal from './SettingsModal';
 import Lightbox from './Lightbox';
+import TextPreviewModal from './TextPreviewModal';
 import type { ChatState, MessageView, OutboxItem, SendResult, MessagesResult, SettingsBody, SiteConfig } from '../types';
 
 let outboxSeq = 0;
@@ -35,10 +37,12 @@ export default function ChatPage({ config }: { config: SiteConfig | null }) {
   const [outbox, setOutboxView] = useState<OutboxItem[]>([]);
   const syncOutbox = () => setOutboxView([...outboxRef.current]);
   const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false); // processOutbox 重入锁：防止并发循环重复上传同一文件
   const [error, setError] = useState('');
   const [text, setText] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [lightbox, setLightbox] = useState<MessageView | null>(null);
+  const [previewMsg, setPreviewMsg] = useState<MessageView | null>(null);
 
   const chatRef = useRef<ChatState>(chat);
   chatRef.current = chat;
@@ -51,10 +55,37 @@ export default function ChatPage({ config }: { config: SiteConfig | null }) {
   const showError = (msg: string) => setError(msg);
   const hideError = () => setError('');
 
+  // 文本类文件卡片点击分流：小文件直接预览；大文件不提示，直接下载
+  // 文件卡片点击分流：
+  // - PDF 交给浏览器自带阅读器（零依赖）：移动端新标签页原生阅读；桌面端弹窗内嵌 iframe；
+  // - 文本类 ≤512KB 直接预览；超过则不提示，直接下载
+  const requestPreview = (m: MessageView) => {
+    if (isPdfFile(m.filename || '')) {
+      if (isCoarsePointer()) {
+        window.open(fileUrl(m, token, true), '_blank', 'noopener');
+      } else {
+        setPreviewMsg(m);
+      }
+      return;
+    }
+    if ((m.size || 0) > TEXT_PREVIEW_AUTO_MAX) {
+      triggerDownload(fileUrl(m, token), m.filename || '');
+      return;
+    }
+    setPreviewMsg(m);
+  };
+
   function scrollToBottom() {
     const el = flowRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }
+
+  // 缩略图加载完（高度 0→实际值）会把内容向下顶开；仅当原本贴近底部时重新吸底，
+  // 避免打断用户上翻历史。刷新后最后一条若是图片，靠它修正滚动位置。
+  const stickToBottomIfNear = () => {
+    const el = flowRef.current;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) scrollToBottom();
+  };
 
   function mergeMessages(list: MessageView[] | null | undefined) {
     if (!list || !list.length) return;
@@ -189,6 +220,12 @@ export default function ChatPage({ config }: { config: SiteConfig | null }) {
 
     function startSSE() {
       if (torn) return;
+      // 等 window load 之后再建立 SSE：部分移动/平板浏览器会把这条长连接
+      // 计入页面加载进度，导致"页面早已渲染完，顶部刷新圈却转个不停"。
+      if (document.readyState !== 'complete') {
+        window.addEventListener('load', startSSE, { once: true });
+        return;
+      }
       const c = chatRef.current;
       if (!c.code || !c.token) return;
       const source = new EventSource(
@@ -273,6 +310,8 @@ export default function ChatPage({ config }: { config: SiteConfig | null }) {
   const processOutbox = useCallback(async () => {
     const c = chatRef.current;
     if (c.joined && c.role === 'guest' && !c.allowReply) return;
+    if (sendingRef.current) return; // 已有循环在跑：for(;;) 动态读队列，新增项会被拾起
+    sendingRef.current = true;
     setSending(true);
     try {
       // 1) 文字
@@ -284,13 +323,16 @@ export default function ChatPage({ config }: { config: SiteConfig | null }) {
             json: { text: t, expire_value: ex.value, expire_style: ex.style },
           });
           const member = r.member;
-          setChat((prev) => ({
-            ...prev,
+          const session = {
             code: r.room.code, token: r.token || null, joined: true,
             memberId: member ? member.member_id : null,
-            role: member ? member.role : 'owner',
+            role: (member ? member.role : 'owner') as 'owner' | 'guest',
             sender: member ? member.sender : null,
-          }));
+          };
+          // 必须同步写 ref：本同步链路里的后续发送要立刻拿到新群号，
+          // 否则读到过期空群号会各自建群（多文件/文字+文件场景）
+          chatRef.current = { ...chatRef.current, ...session };
+          setChat((prev) => ({ ...prev, ...session }));
           applyRoom(r.room, null);
           if (member) saveRoomSession({ code: r.room.code, role: member.role, token: r.token || '' });
           mergeMessages([r.message]);
@@ -322,13 +364,15 @@ export default function ChatPage({ config }: { config: SiteConfig | null }) {
           });
           if (!cc.code) {
             const member = r.member;
-            setChat((prev) => ({
-              ...prev,
+            const session = {
               code: r.room.code, token: r.token || null, joined: true,
               memberId: member ? member.member_id : null,
-              role: member ? member.role : 'owner',
+              role: (member ? member.role : 'owner') as 'owner' | 'guest',
               sender: member ? member.sender : null,
-            }));
+            };
+            // 同步 ref（同上）：下一个文件要拿着这个群号上传，避免各自建群
+            chatRef.current = { ...chatRef.current, ...session };
+            setChat((prev) => ({ ...prev, ...session }));
             applyRoom(r.room, null);
             if (member) saveRoomSession({ code: r.room.code, role: member.role, token: r.token || '' });
           }
@@ -345,8 +389,10 @@ export default function ChatPage({ config }: { config: SiteConfig | null }) {
       }
     } catch (e) {
       showError(errMsg(e));
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
     }
-    setSending(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
 
@@ -506,6 +552,8 @@ export default function ChatPage({ config }: { config: SiteConfig | null }) {
             mine={m.member_id === chat.memberId}
             token={token}
             onImageClick={(item) => setLightbox(item)}
+            onImgLoad={stickToBottomIfNear}
+            onPreview={requestPreview}
           />
         ))}
         {outbox.map((o) => (
@@ -628,6 +676,10 @@ export default function ChatPage({ config }: { config: SiteConfig | null }) {
 
       {lightbox && (
         <Lightbox src={fileUrl(lightbox, token)} item={lightbox} onClose={() => setLightbox(null)} />
+      )}
+
+      {previewMsg && (
+        <TextPreviewModal m={previewMsg} token={token} onClose={() => setPreviewMsg(null)} />
       )}
     </section>
   );

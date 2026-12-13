@@ -48,7 +48,7 @@ func Register(r *gin.Engine) {
 			p = "index.html" // SPA fallback
 		}
 		if p == "index.html" {
-			c.Header("Cache-Control", "no-cache")
+			c.Header("Cache-Control", "no-store") // SPA 壳页面绝不缓存，发版后刷新必得新脚本
 		}
 		http.ServeFileFS(c.Writer, c.Request, sub, p)
 	})

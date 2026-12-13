@@ -40,7 +40,7 @@ func Defaults() *Config {
 		Name:             "快闪群传",
 		Description:      "局域网 · 临时群 · 到期自动解散",
 		OpenUpload:       true,
-		MaxUploadSize:    1 << 30, // 1 GiB
+		MaxUploadSize:    5 << 30, // 5 GiB
 		MaxTextSize:      1 << 20, // 1 MiB
 		ChunkSize:        5 << 20, // 5 MiB
 		CodeType:         "number",
